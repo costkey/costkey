@@ -22,6 +22,17 @@ export interface CaptureTarget {
   readonly injectStreamUsage?: StreamUsageInjection;
 }
 
+/**
+ * A provider's API host under `domain`: its first label is `api` or ends in
+ * `-api` (api.elevenlabs.io, silk-api.rumik.ai), never the provider's website.
+ */
+function isApiHost(url: URL, domain: string): boolean {
+  const host = url.hostname;
+  if (!host.endsWith(`.${domain}`)) return false;
+  const firstLabel = host.split(".")[0] ?? "";
+  return firstLabel === "api" || firstLabel.endsWith("-api");
+}
+
 function hosts(label: string, names: readonly string[], injectStreamUsage?: StreamUsageInjection): CaptureTarget {
   const set = new Set(names);
   return { label, match: (url) => set.has(url.hostname), injectStreamUsage };
@@ -109,8 +120,9 @@ const BUILT_IN_TARGETS: readonly CaptureTarget[] = [
   hosts("jina", ["api.jina.ai"]),
 
   // Voice
-  { label: "elevenlabs", match: (url) => url.hostname.endsWith(".elevenlabs.io") },
-  { label: "rumik", match: (url) => url.hostname.endsWith(".rumik.ai") },
+  // Only their API hosts; a page or logo fetched from their website is not a call.
+  { label: "elevenlabs", match: (url) => isApiHost(url, "elevenlabs.io") },
+  { label: "rumik", match: (url) => isApiHost(url, "rumik.ai") },
   hosts("deepgram", ["api.deepgram.com"]),
   hosts("assemblyai", ["api.assemblyai.com", "api.eu.assemblyai.com"]),
   hosts("cartesia", ["api.cartesia.ai"]),
