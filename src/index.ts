@@ -19,6 +19,7 @@ import { parseDSN } from "./dsn.js";
 import { flushPendingCaptures, flushPendingPolicy, patchFetch, unpatchFetch } from "./fetch-patch.js";
 import { Transport } from "./transport.js";
 import { runEval, type EvalClient, type EvalSummary, type RunEvalOptions } from "./evals.js";
+import { serveEvals, type EvalServer, type ServeEvalsOptions } from "./eval-server.js";
 import {
   exportContext,
   exportContextHeaders,
@@ -384,6 +385,15 @@ function clearRuntimeProviders(): void {
  */
 function runEvalOnDataset<T>(options: RunEvalOptions<T>): Promise<EvalSummary> {
   return runEval(evalClient, options);
+}
+
+/**
+ * Let people run evals on your agents and workflows from the console. Your
+ * process asks CostKey for work and runs it here, with your keys; nothing
+ * connects to it.
+ */
+function serveEvalTargets(options: ServeEvalsOptions): EvalServer {
+  return serveEvals(evalClient, options);
 }
 
 /** Alias for init — familiar to MLflow users. */
@@ -891,13 +901,15 @@ export const CostKey = {
   recordLiveKitSessionUsage,
   instrumentBedrockClient,
   runEval: runEvalOnDataset,
+  serveEvals: serveEvalTargets,
 } as const;
 
 export default CostKey;
 
 export { recordLiveKitUsage, recordLiveKitSessionUsage } from "./livekit.js";
 export { defaultEvalScore, computerAction } from "./evals.js";
-export type { EvalItem, EvalVerdict, EvalResult, EvalSummary, RunEvalOptions, ComputerAction } from "./evals.js";
+export type { EvalItem, EvalVerdict, EvalResult, EvalSummary, EvalJudge, RunEvalOptions, ComputerAction } from "./evals.js";
+export type { EvalServer, EvalTarget, ServeEvalsOptions } from "./eval-server.js";
 export { instrumentBedrockClient } from "./bedrock-client.js";
 export type { BedrockClientLike } from "./bedrock-client.js";
 export type {
