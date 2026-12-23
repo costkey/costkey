@@ -483,12 +483,51 @@ example `@ai-sdk/amazon-bedrock`) need no setup.
 | `CostKey.exportContext()` / `exportContextHeaders()` | Explicit allowlisted cross-process carrier. |
 | `CostKey.shutdown()` | Flush and restore original fetch. |
 | `CostKey.instrumentBedrockClient(client)` | Record calls from an AWS SDK v3 `BedrockRuntimeClient`. |
-| `CostKey.runEval({ dataset, task })` | Run your task on every item of a labelled dataset, in your environment and with your keys, and score it. |
+| `CostKey.serveEvals({ targets, judge? })` | Let people run evals on your agents and workflows from the console. Your code runs in this process, with your keys. |
+| `CostKey.runEval({ dataset, task })` | Run your task on every case of a dataset once, such as in CI, and score it. |
 
-### Evals on a labelled dataset
+### Evals from the console
 
-Label calls from a run in the console (**Add to dataset**), then replay them
-against another model or prompt from your own code:
+Needs CostKey server 0.7.46 or later.
+
+Write the questions you care about and the answers you expect under
+**Datasets** in the console, then connect your agent or workflow:
+
+```ts
+CostKey.serveEvals({
+  targets: {
+    "support-agent": (item) => supportAgent.ask(item.text),
+    "order-workflow": (item) => runOrderWorkflow(item.input),
+  },
+  judge, // optional: (prompt) => Promise<string>, a call to any model of yours
+});
+```
+
+While this process runs, **Run eval** on a dataset lists both targets. A run
+sends each case to your function here and shows every answer next to the
+expected one.
+
+- **Your code and keys stay with you.** The process asks CostKey for work over
+  outbound HTTPS, so it can run on a laptop or in a private network.
+- **Token.** Set `COSTKEY_API_TOKEN` to a token that can run evals. The
+  **Run eval** panel creates one.
+- `item.text` is the question. `item.input` is the case's full input, such as
+  the JSON a workflow takes.
+- **Scoring.** With a `judge`, answers are compared with the expected text by
+  meaning. Without one, the answer must contain the expected text. If a case
+  expects JSON, the answer must have those fields and values.
+- A target can also be `{ task, description, score, judge, configuration, concurrency }`.
+  `configuration`, such as `{ model, prompt: "v3" }`, is shown on its runs.
+- Any connected process that serves the target can take a run. Use another
+  name on your laptop, such as `support-agent-dev`.
+- `serveEvals` returns `{ stop, done }`. `await stop()` ends it once the cases
+  in progress finish.
+
+### Evals from a script or CI
+
+`runEval` runs a dataset once and returns the results. It takes the same
+`judge`. It also replays calls you added from a run (**Add to dataset**)
+against another model or prompt:
 
 ```ts
 const summary = await CostKey.runEval({
@@ -499,6 +538,8 @@ const summary = await CostKey.runEval({
 // summary: { executionId, total, scored, passed, failed, errors, results }
 ```
 
+- To fail a build, check both `summary.failed` and `summary.errors`: a case
+  the judge couldn't score is an error, not a failure.
 - The dataset is read with a personal access token (`ck_pat_…`, read-only):
   pass `apiToken` or set `COSTKEY_API_TOKEN`.
 - `item.input` is the original request with its screenshots put back, so a
@@ -513,11 +554,24 @@ const summary = await CostKey.runEval({
   it, an `expected` action or text takes priority, and anything else is
   unscored. Pass `score: (item, output) => ({ pass, reason })` to use your own.
 
+## 0.9.0
+
+- `CostKey.serveEvals({ targets })` lets people run evals on your agents and
+  workflows from the console. See [Evals from the console](#evals-from-the-console).
+  Needs CostKey server 0.7.46 or later.
+- `judge` in `serveEvals` and `runEval` compares answers with the expected text
+  by meaning, using a model of yours.
+- `item.text` is the case's question as plain text.
+- `runEval` sends each answer to CostKey, so the console shows it next to the
+  expected one.
+- ElevenLabs and Rumik are captured on their API hosts only, so a page or logo
+  fetched from their websites is no longer recorded as a model call.
+
 ## 0.8.0
 
 - `CostKey.runEval({ dataset, task })` runs your task on every item of a
   labelled dataset, in your environment and with your keys, and scores it.
-  See [Evals on a labelled dataset](#evals-on-a-labelled-dataset).
+  See [Evals from a script or CI](#evals-from-a-script-or-ci).
 - `captureScreens: true` (or `COSTKEY_CAPTURE_SCREENS=true` with
   `costkey/register`) uploads images sent to the model, such as an agent's
   screenshots, once each. With screen capture on for the project, the

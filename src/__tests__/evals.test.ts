@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { computerAction, defaultEvalScore, runEval, type EvalClient, type EvalItem } from "../evals.js";
+import { computerAction, defaultEvalScore, inputText, judgePrompt, runEval, type EvalClient, type EvalItem } from "../evals.js";
 
 const click = (x: number, y: number) => ({ content: [{ type: "text", text: "ok" }, { type: "tool_use", name: "computer", input: { action: "left_click", coordinate: [x, y] } }] });
 
 function item(fields: Partial<EvalItem> = {}): EvalItem {
   return {
-    id: "dsi_1", label: "Good", note: null, expected: null, input: {}, output: click(100, 100),
+    id: "dsi_1", label: "Good", note: null, expected: null, input: {}, text: "", output: click(100, 100),
     model: "claude-sonnet-4-5", provider: "anthropic", traceId: "tr_1", sourceEventId: "evt_1", incomplete: false,
     ...fields,
   };
@@ -35,6 +35,39 @@ describe("default eval score", () => {
     expect(defaultEvalScore(item({ label: "wrong click", expected: { action: "left_click", x: 600, y: 400 } }), click(605, 398)).pass).toBe(true);
     expect(defaultEvalScore(item({ label: "x", output: null, expected: "Order placed" }), { content: [{ type: "text", text: "Your order placed!" }] }).pass).toBe(true);
     expect(defaultEvalScore(item({ label: "stuck" }), click(1, 1)).pass).toBeNull();
+  });
+});
+
+describe("written cases", () => {
+  const written = (expected: unknown) => item({ label: "Golden", sourceEventId: "", output: null, input: "Can I get a refund?", text: "Can I get a refund?", expected });
+
+  it("finds the question in an input", () => {
+    expect(inputText(" Hi ")).toBe("Hi");
+    expect(inputText({ messages: [{ role: "user", content: "First" }, { role: "assistant", content: "ok" }, { role: "user", content: [{ type: "text", text: "Last" }] }] })).toBe("Last");
+    expect(inputText({ contents: [{ role: "user", parts: [{ text: "Gemini" }] }] })).toBe("Gemini");
+    expect(inputText({ question: "Named" })).toBe("Named");
+    expect(inputText({ orderId: 4 })).toBe("");
+  });
+
+  it("looks for expected text in a string or an agent's own result", () => {
+    expect(defaultEvalScore(written("30 days"), "You have  30\nDays to return it.").pass).toBe(true);
+    expect(defaultEvalScore(written("30 days"), { answer: "Within 30 days", sources: [] }).pass).toBe(true);
+    expect(defaultEvalScore(written("30 days"), "No refunds").pass).toBe(false);
+    expect(defaultEvalScore(written(42), { total: 42 }).pass).toBe(true);
+    expect(defaultEvalScore(written(null), "anything").pass).toBeNull();
+  });
+
+  it("checks a workflow's fields, and says which one differs", () => {
+    const expected = { type: "refund", order: { id: 7 }, tags: ["vip"] };
+    expect(defaultEvalScore(written(expected), { type: "refund", order: { id: 7, total: 12 }, tags: ["vip"], extra: true }).pass).toBe(true);
+    expect(defaultEvalScore(written(expected), JSON.stringify({ type: "refund", order: { id: 7 }, tags: ["vip"] })).pass).toBe(true);
+    expect(defaultEvalScore(written(expected), { type: "refund", order: { id: 8 }, tags: ["vip"] })).toEqual({ pass: false, reason: "order.id: expected 7, got 8" });
+    expect(defaultEvalScore(written(expected), "sorry").pass).toBe(false);
+  });
+
+  it("shows the judge the question, the expected answer and the answer", () => {
+    const prompt = judgePrompt(written("30 days"), { content: [{ type: "text", text: "A month" }] });
+    for (const part of ["Can I get a refund?", "30 days", "A month"]) expect(prompt).toContain(part);
   });
 });
 
